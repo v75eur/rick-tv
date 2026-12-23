@@ -24,6 +24,7 @@ small{color:var(--mut)}[hidden]{display:none!important}
 <div id="app" hidden>
 <div class="stats" id="stats"></div><div class="row" id="tabs"></div>
 <input id="q" placeholder="Rechercher…"><datalist id="dl"></datalist><div id="list"></div>
+<div class="card col"><b>Mon assistant</b><input id="ash" type="email" placeholder="Email de l assistant"><div class="row"><button data-a="aon">Activer</button><button class="bad" data-a="aoff">Couper</button></div></div>
 <div class="row"><button data-a="csv">Exporter CSV</button><button data-a="reload">Actualiser</button><button data-a="logout">Déconnexion</button></div>
 </div></main>
 <script>
@@ -274,4 +275,5 @@ Object.assign(A,{
 ['bbq','badd2','bcut','bdate','bban','bunban','bmsg'].forEach(k=>{const f=A[k];A[k]=(...x)=>{if(SEL.size)snap();return f(...x)}});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 if(T)run(async()=>{});
+for(const [n,v] of [["aon",true],["aoff",false]])A[n]=()=>rest("rpc/boss_assistant","POST",{e:$("ash").value.trim(),etat:v});
 </script></body></html>
