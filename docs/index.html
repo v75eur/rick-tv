@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E@R-Tv Admin</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#00e5ff">
+<style>
+:root{--bg:#07131f;--card:#0f2235;--line:#21405c;--txt:#eaf6ff;--mut:#8fabc4;--acc:#00e5ff;--bad:#ff6b7a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px system-ui,sans-serif}
+main{max-width:680px;margin:auto;padding:14px}h1{margin:6px 0 14px;border-bottom:4px solid var(--acc);padding-bottom:6px}
+input,select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);max-width:100%}
+button{background:var(--card);cursor:pointer}button.on{background:var(--acc);color:#00141a}button.bad{color:var(--bad)}button:disabled{opacity:.4}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.col{display:grid;gap:8px}#q{width:100%;margin:6px 0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);text-align:center}.stats b{display:block;font-size:22px;color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
+small{color:var(--mut)}[hidden]{display:none!important}
+#toast{position:fixed;top:0;left:0;right:0;padding:12px;background:var(--acc);color:#00141a;text-align:center;z-index:3}
+#spin{position:fixed;inset:0;background:#0009;display:grid;place-items:center;z-index:2}
+</style></head><body>
+<div id="toast" hidden></div><div id="spin" hidden>Patiente…</div>
+<main><h1>E@R-Tv Admin</h1>
+<div id="login" class="col">
+<input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Mot de passe">
+<button class="on" data-a="login">Se connecter</button></div>
+<div id="app" hidden>
+<div class="stats" id="stats"></div><div class="row" id="tabs"></div>
+<input id="q" placeholder="Rechercher…"><datalist id="dl"></datalist><div id="list"></div>
+<div class="row"><button data-a="csv">Exporter CSV</button><button data-a="reload">Actualiser</button><button data-a="logout">Déconnexion</button></div>
+</div></main>
+<script>
+const URL_='https://ikgzubnlxywcaqztetop.supabase.co',KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlrZ3p1Ym5seHl3Y2FxenRldG9wIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc4NzAwMTgsImV4cCI6MjExMzQ0NjAxOH0.g8UhMBNeilUe96QX2-heP81dOyko3TEz4ZdbhBc0UQQ',ADMIN='bottrade74251@gmail.com';
+let T=sessionStorage.getItem('t'),BUSY=false,FIRST=true,tab='a',Q='',BQ=null,PAYS='',CAT='',M=new Set(),D={u:[],a:[],pl:[],b:[],p:[],c:[],x:[]};
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fd=d=>d?new Date(d).toLocaleString('fr'):'-';
+function toast(m){const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(t.h);t.h=setTimeout(()=>t.hidden=true,2500)}
+async function api(path,method='GET',body,prefer){
+ const h={apikey:KEY,'Content-Type':'application/json'};
+ if(T)h.Authorization='Bearer '+T; if(prefer)h.Prefer=prefer;
+ const r=await fetch(URL_+path,{method,headers:h,body:body&&JSON.stringify(body)});
+ const x=await r.text(),j=x?JSON.parse(x):null;
+ if(r.status===401){logout();throw Error('Session expirée')}
+ if(!r.ok)throw Error(j.message||j.msg||j.error_description||r.status);
+ return j}
+const rest=(p,m,b,pr)=>api('/rest/v1/'+p,m,b,pr);
+async function all(p){let o=[],i=0,r;do{r=await rest(p+'&limit=1000&offset='+i);o=o.concat(r);i+=1000}while(r.length===1000);return o}
+const upsert=(t,b,k='user_id')=>rest(t+'?on_conflict='+k,'POST',b,'resolution=merge-duplicates');
+function logout(){T=null;FIRST=true;sessionStorage.clear();$('app').hidden=true;$('login').hidden=false}
+async function load(){
+ const [u,a,p,pl,b,x]=await Promise.all([rest('rpc/admin_liste_users','POST',{}),rest('abonnements?select=*'),
+  rest('paiements?select=*&order=cree_le.desc'),rest('plans?select=*&order=id'),rest('bouquets?select=*&order=id'),rest('abonne_chaines?select=*')]);
+ D.u=u.filter(z=>z.email!==ADMIN);D.x=x;D.a=a;D.p=p;D.pl=pl;D.b=b;[D.k,D.t,D.dm,D.pr,D.rg,D.j]=await Promise.all([rest('pubs?select=id,texte,lien,bouquet_id,debut,fin,actif,has_img&order=id.desc'),rest('taches?select=*&order=id.desc'),rest('demandes?select=*&order=cree_le.desc'),rest('profils?select=user_id,code,parrain,parrain_ok'),rest('reglages?select=*'),rest('journal?select=*&order=cree_le.desc&limit=200')]);
+ if(FIRST)D.c=await all('chaines?select=id,nom,pays,cat,actif,ok,url2&order=id');
+ $('dl').innerHTML=D.c.map(c=>'<option value="'+esc(c.nom)+'">').join('');FIRST=false;
+ if(!b.some(x=>x.id===BQ))BQ=b.length?b[0].id:null;
+ M=new Set(BQ?(await all('bouquet_chaines?select=chaine_id&bouquet_id=eq.'+BQ+'&order=chaine_id')).map(x=>x.chaine_id):[]);
+ $('login').hidden=true;$('app').hidden=false;render()}
+const abo=id=>D.a.find(x=>x.user_id===id);
+const actif=a=>a&&a.actif&&new Date(a.expiration)>new Date();
+const nom=u=>u?esc(((u.prenom||'')+' '+(u.nom||'')).trim()||u.email):'?';
+const btn=(a,id,txt,c='',m='')=>`<button class="${c}" data-a="${a}" data-id="${esc(id)}" data-m="${m}">${txt}</button>`;
+const local=d=>d?new Date(new Date(d)-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16):'';
+const opt=(v,s,t=v)=>`<option value="${esc(v)}" ${String(v)===String(s)?'selected':''}>${esc(t)}</option>`;
+const filt=()=>D.c.filter(c=>(!PAYS||c.pays===PAYS)&&(!HL||c.ok===false)&&(!CAT||(c.cat||'Autres').split(';').map(s=>s.trim()).includes(CAT))&&(!Q||c.nom.toLowerCase().includes(Q)));
+const H=3600e3,J=24*H;
+const V={
+ a:()=>D.u.filter(u=>!Q||[u.email,u.nom,u.prenom,u.telephone].join(' ').toLowerCase().includes(Q)).map(u=>{
+  const id=u.user_id,a=abo(id);
+  return `<div class="card"><input type="checkbox" data-c="sel" data-id="${id}" ${SEL.has(id)?'checked':''}> <b>${nom(u)}</b> ${u.banni?'🚫 Banni':actif(a)?'✅ Actif':'⛔ Inactif'}
+  <br>${esc(u.email)}<br>${esc(u.telephone)}
+  <br><small>${esc(id)}<br>Inscrit ${fd(u.inscrit_le)}<br>Dernière vue ${fd(u.derniere_vue)} ${esc(u.derniere_chaine)}
+  <br>Fin d'accès ${a?fd(a.expiration):'aucun abonnement'}<br>${refInfo(id)}</small>
+  <div class="row"><select data-c="bouq" data-id="${id}"><option value="">Aucun bouquet</option>${D.b.map(b=>opt(b.id,a?.bouquet_id,b.nom)).join('')}</select></div>
+  <small>Appareil : ${a?.appareil?'lié':'libre'}</small><div class="row">${btn('rdev',id,'Libérer appareil')}</div>
+  <div class="row">${D.x.filter(z=>z.user_id===id).map(z=>btn('xdel',id+'|'+z.chaine_id,esc((D.c.find(c=>c.id===z.chaine_id)||{}).nom||z.chaine_id)+' ✕')).join('')}</div>
+  <div class="row"><input list="dl" id="xn-${id}" placeholder="Chaîne en plus">${btn('xadd',id,'Ajouter')}</div>
+  <div class="row"><input id="ms-${id}" value="${esc(a?.message)}" placeholder="Message abonné">${btn('msg',id,'Envoyer')}</div>
+  <div class="row"><input type="datetime-local" id="d-${id}" value="${local(a?.expiration)}">${btn('setexp',id,'Définir','on')}</div>
+  <div class="row"><select id="pl-${id}">${D.pl.map(p=>opt(p.id,a?.plan_id,p.nom+' ('+p.duree_jours+' j)')).join('')}</select>${btn('plan',id,'Appliquer le plan')}</div>
+  <div class="row">${btn('add',id,'+1 h','',H)}${btn('add',id,'+1 jour','',J)}${btn('add',id,'+7 jours','',7*J)}${btn('add',id,'+1 mois','',30*J)}${btn('add',id,'+1 an','',365*J)}</div>
+  <div class="row">${btn('cut',id,'Couper maintenant','bad')}${u.banni?btn('unban',id,'Débannir'):btn('ban',id,'Bannir','bad')}${a?btn('delabo',id,'Suppr. abonnement','bad'):''}${btn('del',id,'Supprimer le compte','bad')}</div></div>`}).join(''),
+ c:()=>{const f=filt(),pays=[...new Set(D.c.map(c=>c.pays))].sort();
+  return `<div class="card col"><select data-c="bq">${D.b.map(b=>opt(b.id,BQ,'Bouquet : '+b.nom)).join('')}</select>
+  <select data-c="pays"><option value="">Tous les pays</option>${pays.map(p=>opt(p,PAYS)).join('')}</select>
+  <select data-c="cat"><option value="">Toutes catégories</option>${[...new Set(D.c.flatMap(c=>(c.cat||'Autres').split(';').map(s=>s.trim())))].sort().map(p=>opt(p,CAT)).join('')}</select><small>${f.length} chaînes trouvées, ${M.size} dans ce bouquet</small>
+  <div class="row">${btn('badd','','Ajouter les '+f.length,'on')}${btn('brem','','Retirer les '+f.length,'bad')}</div></div>`
+  +f.slice(0,80).map(c=>`<div class="card"><b>${esc(c.nom)}</b> <small>${esc(c.pays)} ${esc(c.cat)} ${c.ok===false?'⚠ hors ligne au dernier test':''}</small>
+  <div class="row">${btn('mem',c.id,M.has(c.id)?'Dans le bouquet ✔':'Ajouter',M.has(c.id)?'on':'')}${btn('act',c.id,c.actif?'Active':'Désactivée',c.actif?'':'bad')}</div><div class="row"><input id="u2-${c.id}" value="${esc(c.url2)}" placeholder="Adresse de secours">${btn('u2',c.id,'Enregistrer')}</div></div>`).join('')
+  +(f.length>80?'<p><small>Affine la recherche pour voir les autres.</small></p>':'')},
+ b:()=>`<div class="card row"><input id="nb" placeholder="Nom du nouveau bouquet">${btn('newb','','Créer','on')}</div>`
+  +D.b.map(b=>`<div class="card"><b>${esc(b.nom)}</b> <small>${D.a.filter(a=>a.bouquet_id===b.id).length} abonné(s)</small>
+  <div class="row">${btn('delb',b.id,'Supprimer','bad')}</div></div>`).join(''),
+ pl:()=>D.pl.map(p=>`<div class="card"><b>${esc(p.nom)}</b>
+  <div class="row"><input type="number" id="x-${p.id}" value="${p.prix}" placeholder="Prix"><input type="number" id="j-${p.id}" value="${p.duree_jours}" placeholder="Jours">${btn('prix',p.id,'Enregistrer')}</div></div>`).join(''),
+ p:()=>`<div class="card col"><select id="pu">${D.u.map(u=>`<option value="${u.user_id}">${nom(u)}</option>`).join('')}</select>
+  <input id="pm" type="number" placeholder="Montant"><input id="pt" placeholder="Méthode">${btn('pay','','Ajouter le paiement','on')}</div>`
+  +D.p.map(p=>`<div class="card"><b>${p.montant}</b> ${esc(p.methode)}<br>${nom(D.u.find(u=>u.user_id===p.user_id))}
+  <br><small>${fd(p.cree_le)}</small><div class="row"><select data-c="stat" data-id="${p.id}">${['en_attente','paye','refuse'].map(s=>opt(s,p.statut)).join('')}</select></div></div>`).join('')};
+const list=()=>{$('list').innerHTML=V[tab]()||'<p>Rien pour le moment.</p>'};
+function render(){
+ const ca=D.p.filter(x=>x.statut==='paye').reduce((s,x)=>s+Number(x.montant),0);
+ $('stats').innerHTML=[['Comptes',D.u.length],['Actifs',D.u.filter(u=>!u.banni&&actif(abo(u.user_id))).length],
+  ['Bannis',D.u.filter(u=>u.banni).length],['CA',ca]].map(([l,v])=>`<div><b>${v}</b>${l}</div>`).join('');
+ $('tabs').innerHTML=[['a','📋 Abonnés'],['c','📺 Chaînes'],['b','🎁 Bouquets'],['pl','💎 Plans'],['p','💰 Paiements'],['k','📢 Pubs'],['t','✅ Tâches'],['d','📥 Demandes '+D.dm.filter(x=>x.statut==='en_attente').length],['j','🧾 Journal']]
+  .map(([k,l])=>btn('tab',k,l,k===tab?'on':'')).join('');
+ $('q').hidden=!(tab==='a'||tab==='c');list()}
+const sub=(id,o)=>upsert('abonnements',{user_id:id,...o});
+const prof=(id,o)=>upsert('profils',{user_id:id,email:D.u.find(u=>u.user_id===id).email,...o});
+const chunks=(a,n)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice(i*n,i*n+n));
+const A={
+ login:async()=>{const j=await api('/auth/v1/token?grant_type=password','POST',{email:$('em').value.trim(),password:$('pw').value});
+  if(j.user.email!==ADMIN)throw Error('Compte non admin');T=j.access_token;sessionStorage.setItem('t',T);$('pw').value=''},
+ setexp:id=>{const v=$('d-'+id).value;if(!v)throw Error('Choisis une date et une heure');
+  return sub(id,{expiration:new Date(v).toISOString(),actif:true})},
+ plan:id=>{const p=D.pl.find(x=>x.id==$('pl-'+id).value);
+  return sub(id,{plan_id:p.id,expiration:new Date(Date.now()+p.duree_jours*J).toISOString(),actif:true})},
+ add:(id,m)=>{const a=abo(id),base=actif(a)?new Date(a.expiration).getTime():Date.now();
+  return sub(id,{expiration:new Date(base+Number(m)).toISOString(),actif:true})},
+ cut:id=>sub(id,{expiration:new Date().toISOString(),actif:false}),
+ ban:id=>prof(id,{banni:true,banni_le:new Date().toISOString()}),unban:id=>prof(id,{banni:false,banni_le:null}),
+ delabo:async id=>{if(confirm('Supprimer cet abonnement ?'))await rest('abonnements?user_id=eq.'+id,'DELETE')},
+ del:async id=>{if(!confirm('Supprimer ce compte ?'))return;const r=await rest('rpc/admin_supprimer_user','POST',{uid:id});
+  if(!r.startsWith('OK'))throw Error(r)},
+ mem:id=>M.has(Number(id))?rest(`bouquet_chaines?bouquet_id=eq.${BQ}&chaine_id=eq.${id}`,'DELETE')
+  :rest('bouquet_chaines','POST',{bouquet_id:BQ,chaine_id:Number(id)}),
+ act:async id=>{const c=D.c.find(x=>x.id==id);await rest('chaines?id=eq.'+id,'PATCH',{actif:!c.actif});c.actif=!c.actif},
+ badd:async()=>{for(const g of chunks(filt().map(c=>c.id),500))
+  await rest('bouquet_chaines?on_conflict=bouquet_id,chaine_id','POST',g.map(x=>({bouquet_id:BQ,chaine_id:x})),'resolution=ignore-duplicates')},
+ brem:async()=>{const f=filt();if(!confirm('Retirer '+f.length+' chaînes du bouquet ?'))return;
+  for(const g of chunks(f.map(c=>c.id),100))await rest(`bouquet_chaines?bouquet_id=eq.${BQ}&chaine_id=in.(${g.join(',')})`,'DELETE')},
+ newb:()=>{const n=$('nb').value.trim();if(!n)throw Error('Nom manquant');return rest('bouquets','POST',{nom:n})},
+ delb:async id=>{if(confirm('Supprimer ce bouquet ? Ses abonnés perdent l\'accès aux chaînes.'))await rest('bouquets?id=eq.'+id,'DELETE')},
+ prix:id=>rest('plans?id=eq.'+id,'PATCH',{prix:Number($('x-'+id).value),duree_jours:Number($('j-'+id).value)}),
+ pay:()=>{if(!$('pm').value)throw Error('Montant manquant');
+  return rest('paiements','POST',{user_id:$('pu').value,montant:Number($('pm').value),methode:$('pt').value})},
+  rdev:id=>sub(id,{appareil:null}),
+ msg:id=>sub(id,{message:$('ms-'+id).value.trim()||null}),
+ xadd:async id=>{const n=$('xn-'+id).value.trim().toLowerCase(),c=D.c.find(c=>c.nom.toLowerCase()===n);
+  if(!c)throw Error('Choisis une chaîne dans la liste');
+  await rest('abonne_chaines?on_conflict=user_id,chaine_id','POST',{user_id:id,chaine_id:c.id},'resolution=ignore-duplicates')},
+ xdel:id=>{const [u,c]=id.split('|');return rest('abonne_chaines?user_id=eq.'+u+'&chaine_id=eq.'+c,'DELETE')},
+ csv:async()=>{const q=s=>{s=String(s??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const R=[['email','nom','prenom','telephone','inscrit','banni','expiration','actif','derniere_vue','derniere_chaine'],
+   ...D.u.map(u=>{const a=abo(u.user_id)||{};return [u.email,u.nom,u.prenom,u.telephone,u.inscrit_le,u.banni,a.expiration,actif(a),u.derniere_vue,u.derniere_chaine]})];
+  const l=document.createElement('a');l.href=URL.createObjectURL(new Blob(['\ufeff'+R.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));
+  l.download='abonnes.csv';l.click()},
+ reload:()=>{FIRST=true},logout:async()=>logout()};
+async function run(fn,name,det){
+ const d0=det!==undefined&&det!==''?lab(det):'',g=GR.includes(name)?SEL.size+' abonné(s)':'';
+ if(BUSY)return;BUSY=true;$('spin').hidden=false;
+ document.querySelectorAll('button').forEach(b=>b.disabled=true);
+ try{await fn();if(T&&JR.includes(name)){try{await rest('journal','POST',{action:name,detail:(d0+' '+g).trim()||null})}catch(_){}}if(T){await load();toast('OK')}}catch(e){toast('Erreur : '+e.message)}
+ BUSY=false;$('spin').hidden=true;document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;
+ const {a,id,m}=b.dataset;if(a==='tab'){tab=id;render();return}run(()=>A[a](id,m),a,id)});
+document.addEventListener('change',e=>{const t=e.target,c=t.dataset.c,id=t.dataset.id,v=t.value;
+ if(c==='sel'){t.checked?SEL.add(id):SEL.delete(id);cnt()}
+ else if(c==='pays'){PAYS=v;list()}
+ else if(c==='cat'){CAT=v;list()}
+ else if(c==='bq')run(async()=>{BQ=Number(v)})
+ else if(c==='bouq')run(()=>sub(id,{bouquet_id:v?Number(v):null}))
+ else if(c==='stat')run(()=>rest('paiements?id=eq.'+id,'PATCH',{statut:v}))});
+$('q').addEventListener('input',e=>{Q=e.target.value.toLowerCase().trim();list()});
+const SEL=new Set();
+const sels=()=>D.u.filter(u=>SEL.has(u.user_id));
+const cnt=()=>{const e=$('selc');if(e)e.textContent=SEL.size};
+const cats=()=>[...new Set(D.c.flatMap(c=>(c.cat||'Autres').split(';').map(s=>s.trim())))].sort();
+const rg=(k,d)=>(D.rg.find(x=>x.cle===k)||{}).valeur??d;
+const bqs=()=>D.b.map(b=>opt(b.id,'',b.nom)).join('');
+const refInfo=id=>{const p=D.pr.find(x=>x.user_id===id)||{},par=D.u.find(x=>x.user_id===p.parrain),
+ n=D.pr.filter(x=>x.parrain===id).length,ok=D.pr.filter(x=>x.parrain===id&&x.parrain_ok).length;
+ return 'Code '+esc(p.code||'-')+(par?' • parrainé par '+nom(par)+(p.parrain_ok?' (bonus donné)':' (en attente)'):'')+' • '+n+' filleul(s), '+ok+' validé(s)'};
+const bulkCard=()=>`<div class="card col"><b>Sélection : <span id="selc">${SEL.size}</span> abonné(s)</b>
+ <div class="row">${btn('selall','','Tout cocher')}${btn('selno','','Tout décocher')}</div>
+ <div class="row"><select id="bb"><option value="">Bouquet…</option>${bqs()}</select>${btn('bbq','','Assigner')}</div>
+ <div class="row">${btn('badd2','','+1 jour','',J)}${btn('badd2','','+7 jours','',7*J)}${btn('badd2','','+30 jours','',30*J)}${btn('bcut','','Couper','bad')}</div>
+ <div class="row"><input list="dl" id="bch" placeholder="Chaîne à donner">${btn('bch','','Donner la chaîne')}</div>
+ <div class="row"><select id="bcat">${cats().map(c=>opt(c,'')).join('')}</select>${btn('bcatadd','','Donner la catégorie')}</div></div>`;
+const _va=V.a;V.a=()=>bulkCard()+_va();
+const _pl=V.pl;V.pl=()=>`<div class="card col"><b>Réglages</b><small>Jours offerts au parrain quand son filleul est activé</small>
+ <div class="row"><input type="number" id="rp" value="${esc(rg('parrain_jours','5'))}">${btn('rsave','','Enregistrer')}</div>
+ <small>Mise à jour de l'app</small><select id="rm">${opt('1',rg('maj_obligatoire','1'),'Obligatoire pour tous')}${opt('0',rg('maj_obligatoire','1'),'Facultative')}</select></div>`+_pl();
+V.k=()=>`<div class="card col"><b>Nouvelle pub</b><input id="kt" placeholder="Texte défilant"><input id="kl" placeholder="Lien (facultatif)">
+ <input type="file" id="ki" accept="image/*"><select id="kb"><option value="">Tous les abonnés</option>${bqs()}</select>
+ <small>Début et fin (vide = tout de suite, sans fin)</small><div class="row"><input type="datetime-local" id="kd"><input type="datetime-local" id="kf"></div>${btn('kadd','','Publier','on')}</div>`
+ +D.k.map(p=>`<div class="card"><b>${esc(p.texte)||'(image seule)'}</b> ${p.has_img?'🖼':''} ${p.actif?'✅':'⛔'}<br><small>${esc(p.lien)}<br>${fd(p.debut)} → ${p.fin?fd(p.fin):'sans fin'}<br>${p.bouquet_id?'Bouquet '+esc((D.b.find(b=>b.id===p.bouquet_id)||{}).nom):'Tous les abonnés'}</small>
+ <div class="row">${btn('ktog',p.id,p.actif?'Couper':'Activer')}${btn('kdel',p.id,'Supprimer','bad')}</div></div>`).join('');
+V.t=()=>`<div class="card col"><b>Nouvelle tâche</b><input id="tt" placeholder="Titre (ex : Rejoins notre groupe)"><input id="tx" placeholder="Explication"><input id="tl" placeholder="Lien à ouvrir">
+ <div class="row"><input type="number" id="tj" placeholder="Jours offerts" value="3"><select id="to"><option value="0">Facultative</option><option value="1">Obligatoire</option></select></div>
+ <select id="tb"><option value="">Tous les abonnés</option>${bqs()}</select>${btn('tadd','','Créer la tâche','on')}</div>`
+ +D.t.map(t=>`<div class="card"><b>${esc(t.titre)}</b> ${t.actif?'✅':'⛔'} ${t.obligatoire?'🔒 obligatoire':''}<br><small>${esc(t.texte)}<br>${esc(t.lien)}<br>+${t.jours} jour(s), ${D.dm.filter(d=>d.tache_id===t.id).length} réponse(s)</small>
+ <div class="row">${btn('ttog',t.id,t.actif?'Couper':'Activer')}${btn('tdel',t.id,'Supprimer','bad')}</div></div>`).join('');
+V.d=()=>D.dm.filter(d=>d.statut==='en_attente').map(d=>{const u=D.u.find(x=>x.user_id===d.user_id),t=D.t.find(x=>x.id===d.tache_id)||{};
+ return `<div class="card"><b>${nom(u)}</b><br>${esc(u?.email)}<br>${esc(t.titre)} <small>+${t.jours||0} jour(s)<br>${fd(d.cree_le)}</small>
+ <div class="row">${btn('dok',d.id,'Valider','on')}${btn('dno',d.id,'Refuser','bad')}</div></div>`}).join('')||'<p>Aucune demande en attente.</p>';
+const need=()=>{if(!SEL.size)throw Error('Coche des abonnés')};
+const give=async ids=>{need();const rows=[];sels().forEach(u=>ids.forEach(c=>rows.push({user_id:u.user_id,chaine_id:c})));
+ for(const g of chunks(rows,500))await rest('abonne_chaines?on_conflict=user_id,chaine_id','POST',g,'resolution=ignore-duplicates')};
+Object.assign(A,{
+ selall:()=>{D.u.filter(u=>!Q||[u.email,u.nom,u.prenom,u.telephone].join(' ').toLowerCase().includes(Q)).forEach(u=>SEL.add(u.user_id))},
+ selno:()=>{SEL.clear()},
+ bbq:()=>{need();const b=$('bb').value;if(!b)throw Error('Choisis un bouquet');return upsert('abonnements',sels().map(u=>({user_id:u.user_id,bouquet_id:Number(b)})))},
+ badd2:(_,m)=>{need();return upsert('abonnements',sels().map(u=>{const a=abo(u.user_id),b=actif(a)?new Date(a.expiration).getTime():Date.now();
+  return {user_id:u.user_id,expiration:new Date(b+Number(m)).toISOString(),actif:true}}))},
+ bcut:()=>{need();return upsert('abonnements',sels().map(u=>({user_id:u.user_id,expiration:new Date().toISOString(),actif:false})))},
+ bch:()=>{const n=$('bch').value.trim().toLowerCase(),c=D.c.find(c=>c.nom.toLowerCase()===n);if(!c)throw Error('Choisis une chaîne dans la liste');return give([c.id])},
+ bcatadd:()=>{const k=$('bcat').value;return give(D.c.filter(c=>(c.cat||'Autres').split(';').map(s=>s.trim()).includes(k)).map(c=>c.id))},
+ rsave:()=>rest('reglages?on_conflict=cle','POST',[{cle:'parrain_jours',valeur:String(Math.max(0,Number($('rp').value)||0))},{cle:'maj_obligatoire',valeur:$('rm').value}],'resolution=merge-duplicates'),
+ kadd:async()=>{const t=$('kt').value.trim(),f=$('ki').files[0];if(!t&&!f)throw Error('Ajoute un texte ou une image');
+  let img=null;if(f)img=await new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{const s=Math.min(1,900/i.width),c=document.createElement('canvas');
+   c.width=Math.round(i.width*s);c.height=Math.round(i.height*s);c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.7))};
+   i.onerror=()=>ko(Error('Image illisible'));i.src=r.result};r.onerror=()=>ko(Error('Lecture impossible'));r.readAsDataURL(f)});
+  const d=$('kd').value,e=$('kf').value;
+  await rest('pubs','POST',{texte:t||null,lien:$('kl').value.trim()||null,image:img,has_img:!!img,bouquet_id:$('kb').value?Number($('kb').value):null,
+   debut:d?new Date(d).toISOString():new Date().toISOString(),fin:e?new Date(e).toISOString():null})},
+ ktog:id=>{const p=D.k.find(x=>x.id==id);return rest('pubs?id=eq.'+id,'PATCH',{actif:!p.actif})},
+ kdel:async id=>{if(confirm('Supprimer cette pub ?'))await rest('pubs?id=eq.'+id,'DELETE')},
+ tadd:()=>{const t=$('tt').value.trim();if(!t)throw Error('Titre manquant');
+  return rest('taches','POST',{titre:t,texte:$('tx').value.trim()||null,lien:$('tl').value.trim()||null,jours:Number($('tj').value)||0,obligatoire:$('to').value==='1',bouquet_id:$('tb').value?Number($('tb').value):null})},
+ ttog:id=>{const t=D.t.find(x=>x.id==id);return rest('taches?id=eq.'+id,'PATCH',{actif:!t.actif})},
+ tdel:async id=>{if(confirm('Supprimer cette tâche ?'))await rest('taches?id=eq.'+id,'DELETE')},
+ dok:async id=>{const r=await rest('rpc/admin_valider_demande','POST',{did:Number(id)});if(r!=='OK')throw Error(r)},
+ dno:id=>rest('demandes?id=eq.'+id,'DELETE')});
+document.head.insertAdjacentHTML('beforeend','<style>input[type=checkbox]{width:22px;height:22px;padding:0;vertical-align:middle}</style>');
+let HL=false,UNDO=null;
+const GR=['bbq','badd2','bcut','bch','bcatadd','bdate','bban','bunban','bdel','bmsg','brem2','bremcat','undo'];
+const JR=GR.concat(['setexp','plan','add','cut','ban','unban','delabo','del','mem','act','badd','brem','dok','dno','kadd','kdel','tadd','tdel','rsave','u2','hloff','rdev','xadd','xdel','msg','newb','delb']);
+const lab=x=>{x=String(x??'');const u=D.u.find(u=>u.user_id===x);return u?u.email:x};
+const bulk2=()=>`<div class="card col"><b>Sélection rapide</b>
+ <div class="row">${btn('qsel','','Expirés','','exp')}${btn('qsel','','Bannis','','ban')}${btn('qsel','','Expirent ≤ 3 j','','soon')}${btn('qsel','','Actifs','','act')}${btn('qsel','','Sans abonnement','','none')}</div>
+ <div class="row"><select id="qb">${bqs()}</select>${btn('qsel','','Tout le bouquet','','bq')}</div>
+ <b>Actions sur les cochés</b>
+ <div class="row"><input type="datetime-local" id="bd">${btn('bdate','','Définir la date','on')}</div>
+ <div class="row">${btn('bban','','Bannir','bad')}${btn('bunban','','Débannir')}${btn('bdel','','Supprimer','bad')}</div>
+ <div class="row"><input id="bm" placeholder="Message pour les cochés">${btn('bmsg','','Envoyer')}</div>
+ <div class="row"><input list="dl" id="br" placeholder="Chaîne à retirer">${btn('brem2','','Retirer')}</div>
+ <div class="row"><select id="brc">${cats().map(c=>opt(c,'')).join('')}</select>${btn('bremcat','','Retirer la catégorie')}</div>
+ <div class="row">${btn('undo','','↩ Annuler la dernière action groupée')}</div></div>`;
+const _va2=V.a;V.a=()=>bulk2()+_va2();
+const _vc=V.c;V.c=()=>`<div class="card row">${btn('hl','',HL?'Hors ligne seulement : OUI':'Hors ligne seulement : NON',HL?'on':'')}${btn('hloff','','Désactiver les chaînes affichées','bad')}</div>`+_vc();
+V.j=()=>(D.j||[]).map(j=>`<div class="card"><b>${esc(j.action)}</b> <small>${fd(j.cree_le)}</small><br>${esc(j.detail)}</div>`).join('')||'<p>Journal vide.</p>';
+const pick=a=>({user_id:a.user_id,plan_id:a.plan_id,bouquet_id:a.bouquet_id,debut:a.debut,expiration:a.expiration,actif:a.actif,appareil:a.appareil,message:a.message});
+const snap=()=>{UNDO={a:sels().map(u=>{const a=abo(u.user_id);return a?pick(a):{user_id:u.user_id,_new:true}}),b:sels().map(u=>({user_id:u.user_id,banni:!!u.banni}))}};
+const unGive=async ids=>{const us=sels().map(u=>u.user_id);for(const ug of chunks(us,50))for(const cg of chunks(ids,100))
+ await rest(`abonne_chaines?user_id=in.(${ug.join(',')})&chaine_id=in.(${cg.join(',')})`,'DELETE')};
+Object.assign(A,{
+ qsel:(_,m)=>{SEL.clear();const now=Date.now();D.u.forEach(u=>{const a=abo(u.user_id);let ok=false;
+  if(m==='exp')ok=!!a&&!actif(a);else if(m==='ban')ok=!!u.banni;else if(m==='soon')ok=actif(a)&&new Date(a.expiration)-now<3*J;
+  else if(m==='act')ok=actif(a);else if(m==='none')ok=!a;else if(m==='bq')ok=!!a&&String(a.bouquet_id)===$('qb').value;
+  if(ok)SEL.add(u.user_id)})},
+ bdate:()=>{need();const v=$('bd').value;if(!v)throw Error('Choisis une date et une heure');
+  return upsert('abonnements',sels().map(u=>({user_id:u.user_id,expiration:new Date(v).toISOString(),actif:true})))},
+ bban:()=>{need();return upsert('profils',sels().map(u=>({user_id:u.user_id,email:u.email,banni:true,banni_le:new Date().toISOString()})))},
+ bunban:()=>{need();return upsert('profils',sels().map(u=>({user_id:u.user_id,email:u.email,banni:false,banni_le:null})))},
+ bdel:async()=>{need();if(!confirm('Supprimer '+SEL.size+' compte(s) ? Irréversible.'))return;
+  for(const u of sels())await rest('rpc/admin_supprimer_user','POST',{uid:u.user_id});SEL.clear()},
+ bmsg:()=>{need();const t=$('bm').value.trim()||null,L=sels().filter(u=>abo(u.user_id));
+  if(!L.length)throw Error('Aucun abonnement parmi les cochés');return upsert('abonnements',L.map(u=>({user_id:u.user_id,message:t})))},
+ brem2:async()=>{need();const n=$('br').value.trim().toLowerCase(),c=D.c.find(c=>c.nom.toLowerCase()===n);
+  if(!c)throw Error('Choisis une chaîne dans la liste');await unGive([c.id])},
+ bremcat:async()=>{need();const k=$('brc').value;
+  await unGive(D.c.filter(c=>(c.cat||'Autres').split(';').map(s=>s.trim()).includes(k)).map(c=>c.id))},
+ undo:async()=>{if(!UNDO)throw Error('Rien à annuler');const U=UNDO,keep=U.a.filter(x=>!x._new),gone=U.a.filter(x=>x._new).map(x=>x.user_id);
+  if(keep.length)await upsert('abonnements',keep);
+  for(const g of chunks(gone,50))await rest('abonnements?user_id=in.('+g.join(',')+')','DELETE');
+  for(const v of [true,false]){const ids=U.b.filter(x=>x.banni===v&&!!(D.u.find(u=>u.user_id===x.user_id)||{}).banni!==v).map(x=>x.user_id);
+   for(const g of chunks(ids,50))await rest('profils?user_id=in.('+g.join(',')+')','PATCH',v?{banni:true,banni_le:new Date().toISOString()}:{banni:false,banni_le:null})}
+  UNDO=null},
+ hl:()=>{HL=!HL},
+ hloff:async()=>{if(!HL)throw Error("Active d'abord « Hors ligne seulement »");const f=filt().filter(c=>c.actif);
+  if(!f.length)throw Error('Rien à désactiver');if(!confirm('Désactiver '+f.length+' chaîne(s) ?'))return;
+  for(const g of chunks(f.map(c=>c.id),100))await rest('chaines?id=in.('+g.join(',')+')','PATCH',{actif:false});f.forEach(c=>c.actif=false)},
+ u2:async id=>{const v=$('u2-'+id).value.trim();if(v&&!/^https?:\/\//.test(v))throw Error('Adresse invalide (http...)');
+  await rest('chaines?id=eq.'+id,'PATCH',{url2:v||null});const c=D.c.find(x=>x.id==id);if(c)c.url2=v||null}});
+['bbq','badd2','bcut','bdate','bban','bunban','bmsg'].forEach(k=>{const f=A[k];A[k]=(...x)=>{if(SEL.size)snap();return f(...x)}});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+if(T)run(async()=>{});
+</script></body></html>
