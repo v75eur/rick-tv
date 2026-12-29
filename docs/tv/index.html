@@ -86,4 +86,14 @@ $('ok').onclick=async()=>{try{T=null;const email=$('em').value.trim(),password=$
  const j=await http(inscription?'/auth/v1/signup':'/auth/v1/token?grant_type=password',{email,password});
  if(!j.access_token)return alert('Confirme ton email puis connecte-toi.');session(j);$('pw').value='';charger()}catch(e){alert(e.message)}};
 charger();
+</script>
+<script>
+(()=>{
+if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)return;
+const ios=/iPhone|iPad|iPod/.test(navigator.userAgent),z=document.createElement('div');
+z.style.cssText='margin:12px;padding:12px;border:2px solid #ffb020;border-radius:12px;white-space:pre-line';
+z.textContent=ios?'📲 Installe E@R-Tv sur ton iPhone\n1. Ouvre ce lien dans Safari.\n2. Touche le bouton Partager (carré avec une flèche ↑).\n3. Choisis « Sur l’écran d’accueil », puis « Ajouter ».\n4. Ouvre l’icône E@R-Tv et connecte-toi.':'📲 Installe E@R-Tv\n1. Ouvre ce lien dans Chrome.\n2. Touche le menu ⋮.\n3. Choisis « Ajouter à l’écran d’accueil » ou « Installer l’application ».';
+document.getElementById('auth').prepend(z);
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();const b=document.createElement('button');b.textContent='📲 Installer maintenant';b.className='f go';b.onclick=()=>e.prompt();z.after(b)});
+})();
 </script></html>
