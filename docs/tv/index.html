@@ -26,7 +26,7 @@ async function http(chemin,corps,methode='POST'){
  if(!r.ok){const e=Error(j?.message||j?.msg||j?.error_description||r.status);e.code=r.status;throw e}return j}
 const rpc=(f,a)=>http('/rest/v1/rpc/'+f,a||{});
 function session(j){T=j.access_token;uid=j.user.id;garder('rt',j.refresh_token)}
-function ecran(titre){const m=$('msg');m.textContent='';el('h3',m,titre);el('button',m,'Vérifier','f go').onclick=()=>charger();el('button',m,'Déconnexion','f').onclick=sortir;vue('msg');return m}
+function ecran(titre){arreter();const m=$('msg');m.textContent='';el('h3',m,titre);el('button',m,'Vérifier','f go').onclick=()=>charger();el('button',m,'Déconnexion','f').onclick=sortir;vue('msg');return m}
 function formulaire(titre,champs,envoyer){const m=ecran(titre),es={};for(const [k,nom] of champs){es[k]=el('input',m,'','f');es[k].placeholder=nom}
  el('button',m,'Envoyer','f go').onclick=async()=>{try{const d={};for(const k in es)d[k]=es[k].value;await envoyer(d);charger()}catch(e){alert(e.message)}}}
 function sortir(){arreter();localStorage.removeItem('rt');T=null;vue('auth')}
@@ -41,7 +41,7 @@ async function charger(){
    if(st.config.position>0){const g=await new Promise(o=>navigator.geolocation.getCurrentPosition(o,()=>o(null)));if(g){d.lat=g.coords.latitude.toFixed(2);d.lon=g.coords.longitude.toFixed(2)}}
    const r=await rpc('enregistrer_infos',{d});if(!r.ok)throw Error(r.erreur)});
   if(!await rpc('est_abonne',{uid}))return ecran('⏳ Abonnement en attente, expiré ou compte suspendu');
-  if(!await rpc('lier_appareil',{dev}))return ecran('📱 Compte déjà utilisé sur un autre appareil');
+  if(!await rpc('lier_appareil',{dev}))return ecran('📱 Compte ouvert sur un autre appareil. Pour regarder ici : Déconnexion, puis reconnecte-toi.');
   C=(await rpc('mes_chaines',{dev})).sort((a,b)=>a.nom.localeCompare(b.nom));
   const cats=[...new Set(C.flatMap(c=>(c.cat||'Autres').split(';')))].sort();
   $('cat').textContent='';el('option',$('cat'),'Toutes catégories').value='';cats.forEach(c=>el('option',$('cat'),c));
@@ -74,7 +74,7 @@ v.addEventListener('pause',()=>hls&&hls.stopLoad());v.addEventListener('play',()
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!document.pictureInPictureElement)v.pause()});
 ['click','touchstart'].forEach(n=>addEventListener(n,()=>dernier=Date.now()));
 setInterval(()=>{if(!v.paused&&Date.now()-dernier>18e5){v.pause();alert('Lecture mise en pause pour économiser tes données. Tu regardes toujours ?');dernier=Date.now()}},6e4);
-setInterval(async()=>{if(!T||$('app').hidden)return;try{const rt=lire('rt');session(await http('/auth/v1/token?grant_type=refresh_token',{refresh_token:rt}));if(!await rpc('est_abonne',{uid})||!await rpc('lier_appareil',{dev}))charger()}catch(e){}},3e5);
+setInterval(async()=>{if(!T||$('app').hidden)return;try{const rt=lire('rt');session(await http('/auth/v1/token?grant_type=refresh_token',{refresh_token:rt}));if(!await rpc('est_abonne',{uid})||!await rpc('lier_appareil',{dev}))charger()}catch(e){}},6e4);
 $('q').value=lire('q','eco');$('q').onchange=()=>{garder('q',$('q').value);niveau()};
 $('stop').onclick=()=>{arreter();$('info').textContent=''};$('s').oninput=liste;$('cat').onchange=liste;
 $('fav').onclick=()=>{favOnly=!favOnly;$('fav').className=favOnly?'go':'';liste()};
