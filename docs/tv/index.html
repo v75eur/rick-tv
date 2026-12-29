@@ -96,4 +96,23 @@ z.textContent=ios?'📲 Installe E@R-Tv sur ton iPhone\n1. Ouvre ce lien dans Sa
 document.getElementById('auth').prepend(z);
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();const b=document.createElement('button');b.textContent='📲 Installer maintenant';b.className='f go';b.onclick=()=>e.prompt();z.after(b)});
 })();
+</script>
+<script>
+const base=extras,images={};
+extras=async function(){
+ await base();
+ try{
+  let z=$('plus');if(!z){z=document.createElement('div');z.id='plus';$('pub').after(z)}
+  const [a]=await http('/rest/v1/abonnements?select=expiration,message&user_id=eq.'+uid,null,'GET');
+  const bloc=document.createElement('div');
+  if(a){el('small',bloc,'Accès jusqu’au '+new Date(a.expiration).toLocaleDateString('fr'));
+   if(a.message&&lire('msg')!==a.message){alert(a.message);garder('msg',a.message)}}
+  for(const p of await rpc('mes_pubs')){
+   if(!p.a_image)continue;
+   const i=el('img',bloc);i.style.cssText='display:block;width:100%;max-height:110px;object-fit:contain';
+   i.src=images[p.id]=images[p.id]||await rpc('pub_image',{pid:p.id});
+   if(/^https?:/.test(p.lien||''))i.onclick=()=>open(p.lien)}
+  z.textContent='';z.append(bloc);
+ }catch(e){}
+};
 </script></html>
