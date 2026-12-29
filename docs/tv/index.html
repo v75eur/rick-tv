@@ -1,0 +1,89 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E@R-Tv</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="../icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+body{margin:0;background:#12101c;color:#f4f1ff;font:15px system-ui}input,select,button{font:inherit;padding:10px;margin:3px;border-radius:10px;border:1px solid #3b3360;background:#1d1930;color:inherit}
+.f{display:block;width:calc(100% - 6px);box-sizing:border-box}.go{background:#ffb020;color:#201400}section{padding:12px}[hidden]{display:none!important}
+video{width:100%;aspect-ratio:16/9;background:#000}#haut{position:sticky;top:0;background:#12101c;z-index:2}#info{font-size:12px;color:#a79fc7;padding:0 8px}
+.c{display:flex;gap:8px;padding:12px;border-bottom:1px solid #2a2445}.c span{flex:1}#pub{background:#ffb020;color:#201400;padding:4px 8px}
+</style>
+<section id="auth"><h2>E@R-Tv</h2><input id="em" class="f" type="email" placeholder="Email"><input id="pw" class="f" type="password" placeholder="Mot de passe"><input id="ref" class="f" placeholder="Code d’invitation (facultatif)" hidden><button id="ok" class="f go">Se connecter</button><button id="mode" class="f">Créer un compte</button></section>
+<section id="msg" hidden></section>
+<div id="app" hidden><div id="haut"><video id="v" controls playsinline></video><div id="info"></div><div id="pub" hidden></div>
+<select id="q"><option value="eco">🟢 Éco</option><option value="480">🟡 Normal</option><option value="auto">🔵 Qualité auto</option></select><button id="stop">⏹ Arrêter</button><button id="fav">★ Favoris</button><button id="code">🎁 Inviter</button><button id="out">Sortir</button>
+<select id="cat"></select><input id="s" placeholder="🔍 Chercher"></div><div id="liste"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.15/hls.min.js"></script>
+<script>
+const U='https://ikgzubnlxywcaqztetop.supabase.co',K='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlrZ3p1Ym5seHl3Y2FxenRldG9wIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc4NzAwMTgsImV4cCI6MjExMzQ0NjAxOH0.g8UhMBNeilUe96QX2-heP81dOyko3TEz4ZdbhBc0UQQ';
+const $=i=>document.getElementById(i),v=$('v');
+const lire=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},garder=(k,x)=>localStorage.setItem(k,JSON.stringify(x));
+const dev=lire('dev')||'web-'+Math.random().toString(36).slice(2)+Date.now();garder('dev',dev);
+let T,uid,C=[],hls,cur,favOnly=false,inscription=false,octets=0,veille,dernier=Date.now();
+const el=(tag,p,t,cls)=>{const e=document.createElement(tag);if(t)e.textContent=t;if(cls)e.className=cls;p.append(e);return e};
+const vue=id=>['auth','msg','app'].forEach(x=>$(x).hidden=x!==id);
+async function http(chemin,corps,methode='POST'){
+ const h={apikey:K,'Content-Type':'application/json'};if(T)h.Authorization='Bearer '+T;
+ const r=await fetch(U+chemin,{method:methode,headers:h,body:corps&&JSON.stringify(corps)}),x=await r.text(),j=x?JSON.parse(x):null;
+ if(!r.ok){const e=Error(j?.message||j?.msg||j?.error_description||r.status);e.code=r.status;throw e}return j}
+const rpc=(f,a)=>http('/rest/v1/rpc/'+f,a||{});
+function session(j){T=j.access_token;uid=j.user.id;garder('rt',j.refresh_token)}
+function ecran(titre){const m=$('msg');m.textContent='';el('h3',m,titre);el('button',m,'Vérifier','f go').onclick=()=>charger();el('button',m,'Déconnexion','f').onclick=sortir;vue('msg');return m}
+function formulaire(titre,champs,envoyer){const m=ecran(titre),es={};for(const [k,nom] of champs){es[k]=el('input',m,'','f');es[k].placeholder=nom}
+ el('button',m,'Envoyer','f go').onclick=async()=>{try{const d={};for(const k in es)d[k]=es[k].value;await envoyer(d);charger()}catch(e){alert(e.message)}}}
+function sortir(){arreter();localStorage.removeItem('rt');T=null;vue('auth')}
+async function charger(){
+ const rt=lire('rt');if(!rt)return vue('auth');
+ try{
+  session(await http('/auth/v1/token?grant_type=refresh_token',{refresh_token:rt}));
+  const p=lire('profil');if(p){try{await http('/rest/v1/profils',{user_id:uid,...p});localStorage.removeItem('profil')}catch(e){}}
+  const ch=await rpc('mes_champs');if(ch.length)return formulaire('Complète ton inscription',ch.map(c=>[c.id,c.nom+(c.obligatoire?' *':'')]),d=>rpc('repondre',{d}));
+  const st=await rpc('mes_infos_statut');
+  if(st.demander)return formulaire('Complète tes informations',[['nom','Nom'],['prenom','Prénom'],['whatsapp','WhatsApp (+229…)'],['pays','Pays'],['ville','Ville'],['email','Email'],['naissance','Naissance JJ/MM/AAAA']],async d=>{
+   if(st.config.position>0){const g=await new Promise(o=>navigator.geolocation.getCurrentPosition(o,()=>o(null)));if(g){d.lat=g.coords.latitude.toFixed(2);d.lon=g.coords.longitude.toFixed(2)}}
+   const r=await rpc('enregistrer_infos',{d});if(!r.ok)throw Error(r.erreur)});
+  if(!await rpc('est_abonne',{uid}))return ecran('⏳ Abonnement en attente, expiré ou compte suspendu');
+  if(!await rpc('lier_appareil',{dev}))return ecran('📱 Compte déjà utilisé sur un autre appareil');
+  C=(await rpc('mes_chaines',{dev})).sort((a,b)=>a.nom.localeCompare(b.nom));
+  const cats=[...new Set(C.flatMap(c=>(c.cat||'Autres').split(';')))].sort();
+  $('cat').textContent='';el('option',$('cat'),'Toutes catégories').value='';cats.forEach(c=>el('option',$('cat'),c));
+  vue('app');liste();extras();
+ }catch(e){if([400,401,403].includes(e.code))sortir();else ecran('Pas de connexion : '+e.message)}}
+async function extras(){
+ try{const p=await rpc('mes_pubs');$('pub').textContent=p.map(x=>x.texte).filter(Boolean).join(' • ');$('pub').hidden=!$('pub').textContent;
+  for(const t of await rpc('mes_taches')){if(confirm(t.titre+'\n'+(t.texte||'')+(t.lien?'\n'+t.lien:'')+'\n\nC’est fait ?'))await rpc('tache_faite',{tid:t.id});else break}
+ }catch(e){}}
+function liste(){const L=$('liste'),f=lire('favs',[]),s=$('s').value.toLowerCase(),c=$('cat').value;L.textContent='';
+ const vus=C.filter(x=>(!favOnly||f.includes(x.url))&&(!c||(x.cat||'Autres').split(';').includes(c))&&x.nom.toLowerCase().includes(s));
+ el('div',L,vus.length+' chaîne(s)'+(vus.length>200?', 200 affichées : affine la recherche':''),'c');
+ for(const x of vus.slice(0,200)){const r=el('div',L,'','c');el('span',r,x.nom).onclick=()=>jouer(x);
+  el('b',r,f.includes(x.url)?'★':'☆').onclick=()=>{garder('favs',f.includes(x.url)?f.filter(u=>u!==x.url):[...f,x.url]);liste()}}}
+function arreter(){if(hls){hls.destroy();hls=null}v.pause();v.removeAttribute('src');v.load()}
+function niveau(){if(!hls)return;const q=$('q').value,l=hls.levels||[];
+ if(q==='eco'){let m=0;l.forEach((x,i)=>{if(x.bitrate<l[m].bitrate)m=i});hls.currentLevel=m}
+ else{hls.currentLevel=-1;let max=-1;if(q==='480')l.forEach((x,i)=>{if(x.height<=480)max=i});hls.autoLevelCapping=max}}
+function jouer(x,secours){arreter();cur=x;dernier=Date.now();const url=(secours?x.url2:x.url).replace(/^http:/,'https:');$('info').textContent=x.nom+' …';
+ const panne=()=>{if(!secours&&x.url2)return jouer(x,true);$('info').textContent=x.nom+' : indisponible sur la version web'};
+ const natif=()=>{if(hls){hls.destroy();hls=null}v.onerror=panne;v.src=url;v.play().catch(()=>{})};
+ v.onerror=null;
+ if(window.Hls&&Hls.isSupported()){hls=new Hls({maxBufferLength:12,maxMaxBufferLength:20,backBufferLength:0,startLevel:0});
+  hls.on(Hls.Events.MANIFEST_PARSED,()=>{niveau();v.play().catch(()=>{})});
+  hls.on(Hls.Events.FRAG_LOADED,(e,d)=>{octets+=d.frag.stats.total;$('info').textContent=x.nom+' · '+(hls.levels[d.frag.level]?.height||'?')+'p · '+(octets/1e6).toFixed(1)+' Mo'});
+  hls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)natif()});
+  hls.loadSource(url);hls.attachMedia(v)}else natif();
+ rpc('ping',{chaine:x.nom}).catch(()=>{})}
+v.addEventListener('pause',()=>hls&&hls.stopLoad());v.addEventListener('play',()=>hls&&hls.startLoad());
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!document.pictureInPictureElement)v.pause()});
+['click','touchstart'].forEach(n=>addEventListener(n,()=>dernier=Date.now()));
+setInterval(()=>{if(!v.paused&&Date.now()-dernier>18e5){v.pause();alert('Lecture mise en pause pour économiser tes données. Tu regardes toujours ?');dernier=Date.now()}},6e4);
+setInterval(async()=>{if(!T||$('app').hidden)return;try{const rt=lire('rt');session(await http('/auth/v1/token?grant_type=refresh_token',{refresh_token:rt}));if(!await rpc('est_abonne',{uid})||!await rpc('lier_appareil',{dev}))charger()}catch(e){}},3e5);
+$('q').value=lire('q','eco');$('q').onchange=()=>{garder('q',$('q').value);niveau()};
+$('stop').onclick=()=>{arreter();$('info').textContent=''};$('s').oninput=liste;$('cat').onchange=liste;
+$('fav').onclick=()=>{favOnly=!favOnly;$('fav').className=favOnly?'go':'';liste()};
+$('code').onclick=async()=>{try{const c=await rpc('mon_code'),t='Regarde la télé avec E@R-Tv : '+location.href+' · code '+c;if(navigator.share)navigator.share({text:t});else prompt('Copie :',t)}catch(e){alert(e.message)}};
+$('out').onclick=sortir;
+$('mode').onclick=()=>{inscription=!inscription;$('ref').hidden=!inscription;$('ok').textContent=inscription?'Créer mon compte':'Se connecter';$('mode').textContent=inscription?'J’ai déjà un compte':'Créer un compte'};
+$('ok').onclick=async()=>{try{T=null;const email=$('em').value.trim(),password=$('pw').value;
+ if(inscription)garder('profil',{email,ref_code:$('ref').value.trim()});
+ const j=await http(inscription?'/auth/v1/signup':'/auth/v1/token?grant_type=password',{email,password});
+ if(!j.access_token)return alert('Confirme ton email puis connecte-toi.');session(j);$('pw').value='';charger()}catch(e){alert(e.message)}};
+charger();
+</script></html>
