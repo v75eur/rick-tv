@@ -115,4 +115,22 @@ extras=async function(){
   z.textContent='';z.append(bloc);
  }catch(e){}
 };
-</script></html>
+</script><script id="obligatoire">
+(()=>{
+  if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)return;
+  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+  const z=document.createElement('div');
+  z.style.cssText='position:fixed;inset:0;z-index:99;background:#12101c;color:#f4f1ff;padding:20px;overflow:auto;font-size:18px';
+  const ajouter=(tag,texte)=>{const e=document.createElement(tag);e.textContent=texte;e.style.whiteSpace='pre-line';z.append(e);return e};
+  ajouter('h2','📲 Installe E@R-Tv pour continuer');
+  ajouter('p',ios?'1. Ouvre cette page dans Safari.\n2. Touche le bouton Partager (carré avec une flèche ↑).\n3. Choisis « Sur l’écran d’accueil », puis « Ajouter ».\n4. Ferme Safari et ouvre l’icône E@R-Tv.\n5. Connecte-toi avec ton email et ton mot de passe.':'1. Ouvre cette page dans Chrome.\n2. Touche « Installer maintenant ». Sans ce bouton : menu ⋮, puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».\n3. Ouvre l’icône E@R-Tv et connecte-toi.');
+  let invite=null;
+  const b=ajouter('button','📲 Installer maintenant');
+  b.className='f go';b.hidden=true;
+  b.onclick=()=>{if(invite){invite.prompt();invite=null;b.hidden=true}};
+  addEventListener('beforeinstallprompt',e=>{e.preventDefault();invite=e;b.hidden=false});
+  addEventListener('appinstalled',()=>ajouter('h3','✅ Installé. Ferme cette page et ouvre l’icône E@R-Tv.'));
+  document.body.append(z);
+})();
+</script>
+</html>
